@@ -16,8 +16,16 @@ export interface CompanionReply {
 }
 
 // Resolves null when the companion is missing, not running or answers with an error.
-export const askCompanion = (message: Record<string, unknown>): Promise<CompanionReply | null> =>
-  browser.runtime.sendNativeMessage(COMPANION, message).then(
-    (reply: CompanionReply & { error?: string }) => (reply && !reply.error ? reply : null),
-    () => null,
-  );
+// Firefox for Android has no sendNativeMessage for add-ons: then there is no companion, and nothing may throw here,
+// or the block redirect in the background is never reached.
+export const askCompanion = (message: Record<string, unknown>): Promise<CompanionReply | null> => {
+  if (typeof browser.runtime.sendNativeMessage !== 'function') return Promise.resolve(null);
+  try {
+    return browser.runtime.sendNativeMessage(COMPANION, message).then(
+      (reply: CompanionReply & { error?: string }) => (reply && !reply.error ? reply : null),
+      () => null,
+    );
+  } catch {
+    return Promise.resolve(null);
+  }
+};
