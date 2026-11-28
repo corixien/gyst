@@ -21,7 +21,7 @@ WXT 0.21 + TypeScript + Vitest, MV3. Vanilla TS + CSS. `storage.local`, DNR dyna
 ## Commands
 `npm run check`, `npm test`, `npm run dev:firefox`.
 
-## Current state (0.2.0, version kept until the Freigabe feature is done; zips are overwritten)
+## Current state (0.2.1, version counts up again per user request)
 - Partners: own login (username unique, password scrypt, session 30 days). Dashboard at `/partner`.
 - Owner: no login. Owner add-on connects with partner username + code (`/api/devices/claim`), device token afterwards.
 - Partner creates owner (`POST /api/p/accounts`, partner becomes first partner, code 24 h). Partner adds partner by username (`pairings`, code 24 h), invitee enters code (`/api/p/pairings/accept`). Owners never add partners themselves.
