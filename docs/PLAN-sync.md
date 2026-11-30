@@ -1,6 +1,6 @@
 # Plan: GYST sync server, Android, multiple users and partners
 
-Status (0.2.0): phases 1-5 built and tested locally (server, add-on, companion, partner page). Open: Render deploy, Neon DB, Firefox desktop + Android run, companion lock on hardware. Decisions below marked **?** still open.
+Status (0.2.1): phases 1-5 built and tested locally (server, add-on, companion, partner page). Companion also runs on Windows now (0.2.1, see `companion/README.md`). The Render service answers at the default URL (401 without token, checked 2026-11-30). Open: Neon DB state not verified from here, Firefox desktop + Android run, companion lock on hardware (Linux and Windows). Decisions below marked **?** still open.
 
 ## Goal
 - Firefox (desktop + Android) and Chrome add-on, Linux companion (lock screen) on the user's PC.
@@ -62,7 +62,7 @@ Moving the WXT project into `extension/` is a larger change. Do it in its own co
 ## Decided
 - Hosting: Render web service (API + partner page). Database: Neon Postgres (separate new project, not `gentle-morning-60095256`, never touched by tests or migrations).
 - Why Neon: Render's free web services have no persistent disk, so SQLite is not safe there. One Render service alone is not enough.
-- Platforms: all (Firefox, Chrome, Firefox Android, Linux companion) talk to the same server. Native messaging and ntfy go away.
+- Platforms: all (Firefox, Chrome, Firefox Android, companion on Linux and Windows) talk to the same server. ntfy is gone. Native messaging stays only for the companion's lock on Firefox desktop: the add-on tells the companion when a blocked site opens. Android and Chrome do not use it.
 - Free Render services sleep after idle. Grant and lock checks then wait for a cold start (tens of seconds). Paid instance or accepting the delay is a cost decision.
 - The footer claim "no network calls" no longer holds. Update the store text and README.
 

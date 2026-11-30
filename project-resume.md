@@ -1,7 +1,7 @@
 # GYST: project resume
 
 ## What
-Firefox + Chromium (+ Firefox Android, not tested yet) extension "GYST" (Get Your Shit Together). Blocks sites, free windows per weekday, partner grants (30 min / 1 h / day / settings), sync via server. Linux companion draws the lock screen on Firefox desktop. EN/DE.
+Firefox + Chromium (+ Firefox Android, not tested yet) extension "GYST" (Get Your Shit Together). Blocks sites, free windows per weekday, partner grants (30 min / 1 h / day / settings), sync via server. Companion (Linux or Windows) draws the lock screen on Firefox desktop. EN/DE.
 
 ## Architecture (0.2.0)
 - `server/`: FastAPI + Postgres (Neon). Accounts, settings, free windows, partners (Ed25519 public keys), grants. Deploy on Render (`server/render.yaml`, `server/README.md`).
@@ -38,12 +38,17 @@ WXT 0.21 + TypeScript + Vitest, MV3. Vanilla TS + CSS. `storage.local`, DNR dyna
 - Popup: edits stay yellow with per-item undo; text fields have an undo button.
 - Device form ("Gerät verbinden") only shown while no partner is connected.
 - Server: 30 API tests against local Postgres (podman container, port 55432, test only).
-- NOT done: dashboard not clicked through in a browser; Render deploy and Neon migration (old `partners`/`invites`/`grant_log` tables are unused, `accounts.token_hash` dropped).
+- Render: the default server answers (`https://gyst-sync-y5x4.onrender.com/api/state` gives 401 without token, checked 2026-11-30). Neon migration not verified from here.
+- NOT done: dashboard not clicked through in a browser (old `partners`/`invites`/`grant_log` tables are unused, `accounts.token_hash` dropped).
 - Dev DB container: `podman run -d --name gyst-pg-test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=gyst -p 55432:5432 docker.io/library/postgres:16-alpine`
 
-## Companion (Linux, `companion/`)
-- `gyst_companion.py`: systemd user daemon. Polls the server every 10 s (`config.json`: `server`, `token`). Free = grant running or in a free window. Lock screen (tk ring + GYST wordmark, evdev grab, no sudo) on `blocked` from Firefox.
-- `gyst_native_host.py`: native messaging bridge for Firefox (`gyst_companion`).
+## Companion (`companion/`, Linux and Windows)
+- `gyst_companion.py`: daemon. Polls the server every 10 s (`config.json`: `server`, `token`). Free = grant running or in a free window. Lock screen (tk ring + GYST wordmark) on `blocked` from Firefox.
+  - Linux: systemd user service, evdev grab (user in group `input`).
+  - Windows: Task Scheduler task `GYST Companion` at logon, low-level keyboard/mouse hooks via ctypes (`HookGrab`). Installed on this PC via `companion/install-windows.ps1` (0.2.1).
+- `gyst_native_host.py`: native messaging bridge for Firefox (`gyst_companion`). Linux: Unix socket. Windows: loopback TCP 127.0.0.1:47613 (`LOCAL_PORT` in both files), started through `%LOCALAPPDATA%\gyst-companion\gyst_native_host.bat`, registered under `HKCU\Software\Mozilla\NativeMessagingHosts\gyst_companion`.
+- Windows gotchas: Store Python uses app aliases (`WindowsApps\pythonw.exe`), the versioned sub-folder does not work from cmd. Store Python also sees `AppData` virtualised, so test the host with a non-packaged parent. A PowerShell `StandardInput` adds a UTF-8 BOM, which the host cannot read.
+- Not tested live yet: the actual lock on this PC (it swallows input for 10 s). Hooks install and stop cleanly; the native message round trip returns `{"free": false}`.
 - Fail closed: no server config or no state = nothing free. Default server: `https://gyst-sync-y5x4.onrender.com` (add-on `src/api.ts` DEFAULT_SERVER, companion DEFAULT_CONFIG). Existing `config.json` on disk keeps its own `server` value.
 
 ## Open

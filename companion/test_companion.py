@@ -1,11 +1,13 @@
 import datetime
 import http.server
 import json
+import socket
 import threading
 import time
 import unittest
 
 import gyst_companion as gc
+import gyst_native_host as gh
 
 MONDAY = datetime.date(2026, 11, 23)  # weekday() == 0
 
@@ -79,6 +81,42 @@ class SyncTest(unittest.TestCase):
             self.assertEqual(seen['auth'], 'Bearer SECRET')
         finally:
             server.shutdown()
+
+
+class NativeHostTest(unittest.TestCase):
+    def test_host_and_companion_agree_on_the_port(self):
+        self.assertEqual(gh.LOCAL_PORT, gc.LOCAL_PORT)
+
+    def test_forward_gets_the_companion_answer(self):
+        # Fake companion on loopback: reads one request line, answers with a fixed reply.
+        listener = socket.create_server(('127.0.0.1', 0))
+        seen = {}
+
+        def serve():
+            conn, _ = listener.accept()
+            with conn:
+                seen['req'] = json.loads(conn.makefile('rb').readline())
+                conn.sendall(b'{"free": true}\n')
+
+        threading.Thread(target=serve, daemon=True).start()
+        port = listener.getsockname()[1]
+        original = gh.LOCAL_PORT
+        gh.LOCAL_PORT = port
+        try:
+            self.assertEqual(gh.forward({'type': 'check', 'host': 'x.test'}), {'free': True})
+            self.assertEqual(seen['req'], {'type': 'check', 'host': 'x.test'})
+        finally:
+            gh.LOCAL_PORT = original
+            listener.close()
+
+    def test_no_companion_means_not_free(self):
+        original = gh.LOCAL_PORT
+        gh.LOCAL_PORT = 1  # nothing listens here
+        try:
+            reply = gh.forward({'type': 'blocked', 'host': 'x.test'})
+        finally:
+            gh.LOCAL_PORT = original
+        self.assertFalse(reply['free'])
 
 
 if __name__ == '__main__':

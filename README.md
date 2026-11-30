@@ -9,7 +9,9 @@ Get Your Shit Together. A browser extension for Firefox and Chromium browsers th
 - **Back where you were:** when a site is unblocked, its tab returns to the page you tried to open (for this session).
 - **Languages:** English and German, automatic from the browser or set manually.
 
-All data stays in the browser (`storage.local`). No network calls, no accounts.
+Settings, sites and free time are stored on a GYST sync server, so the same rules apply on every device. There is no analytics. The add-on talks only to the server you configure. Partners sign in on a web page (`/partner`) and approve loosening changes there.
+
+- **Companion (optional, Firefox desktop):** a small background program that draws a full-screen lock for a few seconds when a blocked site is opened. Linux and Windows. See [companion/README.md](companion/README.md).
 
 ## Develop
 

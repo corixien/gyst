@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""GYST companion (Linux, Fedora): full-screen lock with a system-wide keyboard/mouse grab.
+"""GYST companion: full-screen lock with a system-wide keyboard/mouse grab.
 
+Linux (Fedora): the grab uses evdev. Windows: low-level keyboard and mouse hooks (ctypes).
 Free time comes from the GYST sync server (partner grants and free windows). The server is polled; the last
 known state is kept on disk so a restart while offline does not unblock anything."""
 
+import ctypes
 import datetime
-import fcntl
-import glob
 import json
 import os
 import queue
@@ -20,9 +20,17 @@ import tkinter as tk
 import urllib.request
 from pathlib import Path
 
+WINDOWS = sys.platform == 'win32'
+if WINDOWS:
+    import ctypes.wintypes
+else:
+    import fcntl
+    import glob
+
 CONFIG_PATH = Path.home() / '.config/gyst-companion/config.json'
 STATE_PATH = Path.home() / '.local/state/gyst-companion/state.json'
-SOCKET_PATH = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'gyst-companion.sock'
+SOCKET_PATH = None if WINDOWS else Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'gyst-companion.sock'
+LOCAL_PORT = 47613  # Windows: loopback TCP port of the bridge (AF_UNIX is not available there)
 
 DEFAULT_CONFIG = {
     'server': 'https://gyst-sync-y5x4.onrender.com',  # empty = no sync, nothing is free
@@ -36,6 +44,7 @@ TICK_MS = 16  # smooth ring animation; the loop only drains queues, so this is c
 DISC_RATIO = 0.6  # ring diameter as share of screen height
 LOCK_DROP = 0.04  # content moved down from screen centre, share of screen height
 RING_RATIO = 0.06  # ring stroke width as share of ring diameter
+FONT = 'Segoe UI' if WINDOWS else 'Sans'
 
 # GYST colours (popup dark theme)
 BG = '#0b0d12'
@@ -48,7 +57,7 @@ ACCENT_SOFT = '#121d32'  # popup .mark background: accent at 14 % over BG
 def draw_logo(canvas, size):
     # Same wordmark as the popup header (.mark): accent text on a rounded accent-tinted box, centred in the ring.
     cx, cy = size / 2, size / 2
-    text = canvas.create_text(cx, cy, text='GYST', fill=ACCENT, font=('Sans', int(size * 0.07), 'bold'))
+    text = canvas.create_text(cx, cy, text='GYST', fill=ACCENT, font=(FONT, int(size * 0.07), 'bold'))
     x1, y1, x2, y2 = canvas.bbox(text)
     px, py = size * 0.02, size * 0.01
     x1, y1, x2, y2 = x1 - px, y1 - py, x2 + px, y2 + py
@@ -59,32 +68,37 @@ def draw_logo(canvas, size):
     canvas.create_polygon(box, fill=ACCENT_SOFT, outline='', smooth=True)
     canvas.tag_raise(text)
 
+
 EV_KEY = 0x01
 EVENT = struct.Struct('llHHi')  # struct input_event, 64-bit Linux
 EVIOCGRAB = 0x40044590  # _IOW('E', 0x90, int)
 KEY_A = 30
 BTN_LEFT = 0x110
 
+WH_KEYBOARD_LL = 13
+WH_MOUSE_LL = 14
+WM_QUIT = 0x0012
+
 
 def load_config():
     try:
-        return {**DEFAULT_CONFIG, **json.loads(CONFIG_PATH.read_text())}
+        return {**DEFAULT_CONFIG, **json.loads(CONFIG_PATH.read_text(encoding='utf-8'))}
     except FileNotFoundError:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_PATH.write_text(json.dumps(DEFAULT_CONFIG, indent=2) + '\n')
+        CONFIG_PATH.write_text(json.dumps(DEFAULT_CONFIG, indent=2) + '\n', encoding='utf-8')
         return dict(DEFAULT_CONFIG)
 
 
 def load_remote_cache():
     try:
-        return json.loads(STATE_PATH.read_text())
+        return json.loads(STATE_PATH.read_text(encoding='utf-8'))
     except (FileNotFoundError, ValueError):
         return {}
 
 
 def save_remote_cache(state):
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state))
+    STATE_PATH.write_text(json.dumps(state), encoding='utf-8')
 
 
 def fetch_state(server, token):
@@ -124,8 +138,8 @@ def _is_input_device(fd):
     return _has_bit(bits, KEY_A) or _has_bit(bits, BTN_LEFT)
 
 
-class InputGrab:
-    """Exclusive grab of all keyboards and pointers. The grab ends when the device fds are closed."""
+class EvdevGrab:
+    """Linux: exclusive grab of all keyboards and pointers. The grab ends when the device fds are closed."""
 
     def __init__(self):
         self.fds = []
@@ -164,6 +178,75 @@ class InputGrab:
         finally:
             for fd in self.fds:
                 os.close(fd)
+
+
+LRESULT = ctypes.c_ssize_t
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t)
+
+
+class HookGrab:
+    """Windows: low-level keyboard and mouse hooks swallow all input until stop(). The hooks live on their own
+    thread, which pumps messages; they are removed when that thread ends, also if the process dies."""
+
+    def __init__(self):
+        self.thread = None
+        self.thread_id = None
+        self.ready = threading.Event()
+        self.error = None
+        self.proc = None  # keeps the ctypes callback alive
+
+    def start(self):
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+        self.ready.wait(5)
+        if self.error:
+            raise OSError(self.error)
+
+    def stop(self):
+        if self.thread_id is not None:
+            ctypes.WinDLL('user32').PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0)
+        if self.thread is not None:
+            self.thread.join(2)
+
+    def _run(self):
+        user32 = ctypes.WinDLL('user32', use_last_error=True)
+        kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, ctypes.c_void_p, ctypes.c_uint32]
+        user32.SetWindowsHookExW.restype = ctypes.c_void_p
+        user32.CallNextHookEx.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_size_t, ctypes.c_ssize_t]
+        user32.CallNextHookEx.restype = LRESULT
+        user32.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+        kernel32.GetModuleHandleW.argtypes = [ctypes.c_wchar_p]
+        kernel32.GetModuleHandleW.restype = ctypes.c_void_p  # a 64-bit handle, not the default c_int
+
+        def swallow(n_code, w_param, l_param):
+            if n_code < 0:
+                return user32.CallNextHookEx(None, n_code, w_param, l_param)
+            return 1  # any non-zero result drops the event before it reaches other windows
+
+        self.proc = HOOKPROC(swallow)
+        module = kernel32.GetModuleHandleW(None)
+        hooks = [user32.SetWindowsHookExW(kind, self.proc, module, 0) for kind in (WH_KEYBOARD_LL, WH_MOUSE_LL)]
+        if not all(hooks):
+            error = ctypes.get_last_error()
+            for hook in hooks:
+                if hook:
+                    user32.UnhookWindowsHookEx(hook)
+            self.error = f'input hooks not installed (Windows error {error})'
+            self.ready.set()
+            return
+        self.thread_id = kernel32.GetCurrentThreadId()
+        self.ready.set()
+        try:
+            msg = ctypes.wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                pass
+        finally:
+            for hook in hooks:
+                user32.UnhookWindowsHookEx(hook)
+
+
+InputGrab = HookGrab if WINDOWS else EvdevGrab
 
 
 class Lock:
@@ -248,7 +331,7 @@ class Companion:
         draw_logo(canvas, size)
         canvas.pack(pady=(0, 40))
         message = tk.Label(stack, text=self.cfg['message'], fg=TEXT, bg=BG,
-                           font=('Sans', 34, 'bold'), wraplength=1200)
+                           font=(FONT, 34, 'bold'), wraplength=1200)
         message.pack()
         labels = {'arc': canvas, 'arc_id': arc}
         self.lock = Lock(host, self.cfg, grab, window, labels)
@@ -283,11 +366,18 @@ def sync_loop(companion):
         time.sleep(SYNC_SECONDS)
 
 
-def serve_socket(requests):
+def local_listener():
+    if WINDOWS:
+        return socket.create_server(('127.0.0.1', LOCAL_PORT))
     SOCKET_PATH.unlink(missing_ok=True)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     server.bind(str(SOCKET_PATH))
     server.listen(8)
+    return server
+
+
+def serve_local(requests):
+    server = local_listener()
 
     def loop():
         while True:
@@ -315,7 +405,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     companion = Companion(root)
-    serve_socket(companion.requests)
+    serve_local(companion.requests)
     threading.Thread(target=sync_loop, args=(companion,), daemon=True).start()
     companion.run()
     root.mainloop()

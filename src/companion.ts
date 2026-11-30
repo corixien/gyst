@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 
-// Native messaging host of the Linux companion (companion/). Without it nothing is free and no windows can be edited.
+// Native messaging host of the companion (companion/, Linux and Windows). Without it nothing is free and the lock never shows.
 export const COMPANION = 'gyst_companion';
 
 export interface FreeWindow {

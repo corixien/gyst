@@ -29,7 +29,7 @@ export default defineBackground(() => {
       const settings = await readSettings();
       if (!isBlockedUrl(details.url, blockedDomains(settings))) return;
       if (await isFreeNow()) return;
-      // Firefox desktop with the Linux companion: the companion starts the lock screen. Elsewhere it does not answer.
+      // Firefox desktop with the companion (Linux or Windows): the companion starts the lock screen. Elsewhere it does not answer.
       const quiet = quietTabs.delete(details.tabId);
       const reply = await askCompanion({ type: quiet ? 'check' : 'blocked', host: new URL(details.url).hostname });
       if (reply?.free) return;

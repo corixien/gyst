@@ -22,5 +22,5 @@ Browser extension (WXT, TypeScript, MV3) for Firefox and Chromium. Blocks distra
 - Turning off or removing a site always goes through the confirm dialog (typed sentence + 10 s).
 - Data lives on the sync server (Render + Neon). No analytics. The add-on only talks to the configured server.
 - Loosening changes (remove site, disable, messages, language, unlock, new free window) need a partner grant when the account has a partner. The server enforces this; the add-on only mirrors it.
-- Firefox desktop with the Linux companion: the companion draws the lock screen. Chrome and Android: block redirect only.
+- Firefox desktop with the companion (Linux or Windows): the companion draws the lock screen. Chrome and Android: block redirect only.
 - Git: all work on `main`, push directly.
