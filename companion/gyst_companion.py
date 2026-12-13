@@ -426,6 +426,10 @@ def serve_local(requests):
 
 
 def main():
+    if WINDOWS:
+        # The default Windows timer ticks every ~15.6 ms, and Tk's after() then jitters between 15 and 30 ms,
+        # so the lock ring stutters. A 1 ms timer resolution keeps the frames at a steady ~16 ms.
+        ctypes.WinDLL('winmm').timeBeginPeriod(1)
     root = tk.Tk()
     root.withdraw()
     companion = Companion(root)
