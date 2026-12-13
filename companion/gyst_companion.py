@@ -29,6 +29,7 @@ else:
 
 CONFIG_PATH = Path.home() / '.config/gyst-companion/config.json'
 STATE_PATH = Path.home() / '.local/state/gyst-companion/state.json'
+LOG_PATH = Path.home() / '.local/state/gyst-companion/companion.log'  # pythonw has no console: this is where errors go
 SOCKET_PATH = None if WINDOWS else Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'gyst-companion.sock'
 LOCAL_PORT = 47613  # Windows: loopback TCP port of the bridge (AF_UNIX is not available there)
 
@@ -78,6 +79,18 @@ BTN_LEFT = 0x110
 WH_KEYBOARD_LL = 13
 WH_MOUSE_LL = 14
 WM_QUIT = 0x0012
+
+
+def log(message):
+    line = f"{datetime.datetime.now().isoformat(timespec='seconds')} {message}\n"
+    try:
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if LOG_PATH.exists() and LOG_PATH.stat().st_size > 256 * 1024:
+            LOG_PATH.replace(LOG_PATH.with_suffix('.log.old'))
+        with LOG_PATH.open('a', encoding='utf-8') as file:
+            file.write(line)
+    except OSError:
+        pass
 
 
 def load_config():
@@ -267,6 +280,7 @@ class Companion:
         self.lock = None
         self.cfg = load_config()
         self.remote = load_remote_cache()  # {grant_until, free_windows}, from the server
+        self.last_error = None  # sync errors are logged once per change, not every 10 s
 
     def run(self):
         self.root.after(TICK_MS, self.tick)
@@ -293,8 +307,14 @@ class Companion:
         try:
             state = fetch_state(self.cfg['server'], self.cfg['token'])
         except (OSError, ValueError) as err:
-            print(f'gyst: sync failed: {err!r}', file=sys.stderr)
+            message = f'sync failed: {err!r}'
+            if message != self.last_error:
+                log(message)
+                self.last_error = message
             return
+        if self.last_error is not None:
+            log('sync ok again')
+            self.last_error = None
         self.remote = {'grant_until': state['grant_until'], 'free_windows': state['free_windows']}
         save_remote_cache(self.remote)
 
@@ -302,7 +322,7 @@ class Companion:
         try:
             answer = self.dispatch(req)
         except Exception as err:  # a bad request must not kill the tk loop
-            print(f'gyst: request failed: {err!r}', file=sys.stderr)
+            log(f'request failed: {err!r}')
             answer = {'free': False, 'error': 'request failed'}
         reply.put(answer)
 
@@ -311,8 +331,9 @@ class Companion:
         try:
             grab.start()
         except OSError as err:
-            print(f'gyst: lock not started: {err}', file=sys.stderr)
+            log(f'lock not started: {err}')
             return
+        log(f'lock started for {host}')
         window = tk.Toplevel(self.root)
         window.configure(bg=BG)
         window.attributes('-fullscreen', True)
@@ -349,6 +370,8 @@ class Companion:
     def dispatch(self, req):
         kind = req.get('type')
         free = self.free_now()
+        if kind in ('blocked', 'check'):
+            log(f"{kind} host={req.get('host', '')} free={free} locked={self.lock is not None}")
         if kind == 'blocked' and not free and self.lock is None:
             self.start_lock(str(req.get('host', '')))
         return {'free': free}
@@ -388,6 +411,7 @@ def serve_local(requests):
                 except ValueError:
                     req = None
                 if not isinstance(req, dict):
+                    log('bad request from browser bridge')
                     conn.sendall(b'{"free": false}\n')
                     continue
                 reply = queue.Queue()
@@ -405,6 +429,7 @@ def main():
     root = tk.Tk()
     root.withdraw()
     companion = Companion(root)
+    log(f"companion started, server={companion.cfg['server']!r}, token {'set' if companion.cfg['token'] else 'MISSING'}")
     serve_local(companion.requests)
     threading.Thread(target=sync_loop, args=(companion,), daemon=True).start()
     companion.run()

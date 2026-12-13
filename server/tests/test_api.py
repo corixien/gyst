@@ -237,6 +237,32 @@ class ApiTest(unittest.TestCase):
         self.grant(self.p1, '30m')
         self.assertGreater(self.client.get('/api/state', headers=self.owner).json()['grant_until'], time.time())
 
+    def grant_minutes(self, partner_headers, tier, minutes=None):
+        body = {'tier': tier} if minutes is None else {'tier': tier, 'minutes': minutes}
+        return self.client.post(f'/api/p/accounts/{self.owner_id}/grant', json=body, headers=partner_headers)
+
+    def test_fifteen_minutes_grant(self):
+        r = self.grant(self.p1, '15m').json()
+        self.assertGreater(r['grant_until'], r['now'] + 14 * 60)
+        self.assertLessEqual(r['grant_until'], r['now'] + 15 * 60)
+
+    def test_custom_minutes_grant(self):
+        r = self.grant_minutes(self.p1, 'custom', 25).json()
+        self.assertGreater(r['grant_until'], r['now'] + 24 * 60)
+        self.assertLessEqual(r['grant_until'], r['now'] + 25 * 60)
+
+    def test_midnight_grant_uses_the_given_minutes(self):
+        r = self.grant_minutes(self.p1, 'midnight', 90).json()
+        self.assertGreater(r['grant_until'], r['now'] + 89 * 60)
+        self.assertLessEqual(r['grant_until'], r['now'] + 90 * 60)
+
+    def test_minute_tiers_need_minutes_in_range(self):
+        self.assertEqual(self.grant_minutes(self.p1, 'custom').status_code, 422)
+        self.assertEqual(self.grant_minutes(self.p1, 'midnight').status_code, 422)
+        self.assertEqual(self.grant_minutes(self.p1, 'custom', 0).status_code, 422)
+        self.assertEqual(self.grant_minutes(self.p1, 'custom', 1441).status_code, 422)
+        self.assertEqual(self.grant_minutes(self.p1, 'custom', 1440).status_code, 200)
+
 
 if __name__ == '__main__':
     unittest.main()

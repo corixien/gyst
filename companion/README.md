@@ -75,6 +75,11 @@ systemctl --user enable --now gyst-companion.service
 
 After the companion is installed, restart Firefox. The add-on id is `gyst@corixien.github.io`; the manifest only allows that id.
 
+## Troubleshooting
+- Log: `%USERPROFILE%\.local\state\gyst-companion\companion.log` (Linux: `~/.local/state/gyst-companion/companion.log`). It shows the start with token status, every `blocked` or `check` message from Firefox, lock starts and sync errors.
+- No `blocked` line after opening a blocked site: the add-on does not reach the companion. Check that GYST is loaded in Firefox and open the Browser Console (Ctrl+Shift+J) and filter for "gyst".
+- `blocked ... locked=True` / `lock started` but no screen: the lock was drawn and ended after 10 s.
+
 ## Behaviour
 - Polls the server every 10 s and keeps the last state in `~/.local/state/gyst-companion/state.json` (Windows: the same path under your user profile).
 - No server, no token or no state yet: nothing is free, so the lock always shows.

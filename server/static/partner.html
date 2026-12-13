@@ -110,12 +110,15 @@
       const API = location.origin;
       const TOKEN = 'gyst-partner-token';
       const TIERS = [
+        { id: '15m', label: '15 Minuten frei' },
         { id: '30m', label: '30 Minuten frei' },
         { id: '1h', label: '1 Stunde frei' },
+        { id: 'midnight', label: 'Bis 0 Uhr frei' },
         { id: 'day', label: 'Ganzer Tag frei' },
         { id: 'settings', label: 'Einstellungen (1x speichern)' },
         { id: 'end', label: 'Freigabe beenden', danger: true },
       ];
+      const MAX_MINUTES = 1440;
       let mode = 'login';
       let nowSkew = 0; // server time minus local time, seconds
 
@@ -276,10 +279,32 @@
           const btn = document.createElement('button');
           btn.textContent = tier.label;
           if (tier.danger) btn.className = 'danger';
-          btn.onclick = () => grant(acc.account_id, tier);
+          btn.onclick = () => grant(acc.account_id, tier, tier.id === 'midnight' ? minutesToMidnight() : undefined);
           grid.append(btn);
         }
         card.append(grid);
+
+        // Custom time: any number of minutes, 1 to 1440.
+        const custom = document.createElement('div');
+        custom.className = 'row';
+        const minutesInput = document.createElement('input');
+        minutesInput.type = 'number';
+        minutesInput.min = '1';
+        minutesInput.max = String(MAX_MINUTES);
+        minutesInput.step = '1';
+        minutesInput.placeholder = 'Minuten (1 bis 1440)';
+        const customBtn = document.createElement('button');
+        customBtn.textContent = 'Eigene Zeit freigeben';
+        customBtn.onclick = () => {
+          const minutes = Math.trunc(Number(minutesInput.value));
+          if (!Number.isFinite(minutes) || minutes < 1 || minutes > MAX_MINUTES) {
+            say('error', `Bitte eine Zahl von 1 bis ${MAX_MINUTES} Minuten eingeben.`);
+            return;
+          }
+          grant(acc.account_id, { id: 'custom', label: 'Eigene Zeit' }, minutes);
+        };
+        custom.append(minutesInput, customBtn);
+        card.append(custom);
 
         const more = document.createElement('div');
         more.className = 'row';
@@ -301,11 +326,19 @@
         return btn;
       }
 
+      // Minutes until the next midnight on the partner's clock. The server counts from its own clock, so skew does not matter.
+      function minutesToMidnight() {
+        const next = new Date();
+        next.setHours(24, 0, 0, 0);
+        return Math.max(1, Math.ceil((next - Date.now()) / 60000));
+      }
+
       // Asks the partner to check the reason before any grant goes out. Ending a grant needs no check.
-      function justify(tier) {
+      function justify(tier, minutes) {
         return new Promise((resolve) => {
           const dialog = document.getElementById('justify');
-          document.getElementById('justifyTier').textContent = `Du gibst: ${tier.label}.`;
+          const what = minutes === undefined ? tier.label : `${tier.label}: ${minutes} Minuten`;
+          document.getElementById('justifyTier').textContent = `Du gibst: ${what}.`;
           document.getElementById('justifySettings').textContent = tier.id === 'settings'
             ? 'Einmal speichern: Der Nutzer darf seine Einstellungen genau einmal speichern, 15 Minuten lang. Vorher klären, welche Einstellungen er ändern will. Seiten entfernen oder Freizeit eintragen macht die Sperre weicher. Die Blockade ausschalten geht damit nicht, das braucht eine Zeit-Freigabe. Die Freigabe gilt nur für diese eine Speicherung.'
             : '';
@@ -315,11 +348,14 @@
         });
       }
 
-      async function grant(accountId, tier) {
-        if (tier.id !== 'end' && !(await justify(tier))) return;
+      async function grant(accountId, tier, minutes) {
+        if (tier.id !== 'end' && !(await justify(tier, minutes))) return;
+        const body = { tier: tier.id };
+        if (minutes !== undefined) body.minutes = minutes;
         try {
-          await api(`/api/p/accounts/${accountId}/grant`, { method: 'POST', body: { tier: tier.id } });
-          say('ok', tier.id === 'end' ? 'Freigabe beendet. Der Nutzer ist wieder gesperrt.' : `Freigabe gesetzt: ${tier.label}.`);
+          await api(`/api/p/accounts/${accountId}/grant`, { method: 'POST', body });
+          const what = minutes === undefined ? tier.label : `${tier.label}: ${minutes} Minuten`;
+          say('ok', tier.id === 'end' ? 'Freigabe beendet. Der Nutzer ist wieder gesperrt.' : `Freigabe gesetzt: ${what}.`);
           await refreshAccounts();
         } catch (err) {
           say('error', `Nicht gesendet: ${err.message}`);

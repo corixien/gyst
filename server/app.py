@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 
-from gating import apply_grant, hash_password, valid_username, verify_password
+from gating import MAX_MINUTES, MINUTE_TIERS, apply_grant, hash_password, valid_username, verify_password
 
 HERE = Path(__file__).parent
 SCHEMA = (HERE / 'schema.sql').read_text()
@@ -137,7 +137,8 @@ class AcceptIn(BaseModel):
 
 
 class GrantIn(BaseModel):
-    tier: str = Field(pattern=r'^(30m|1h|day|settings|end)$')
+    tier: str = Field(pattern=r'^(15m|30m|1h|day|settings|end|midnight|custom)$')
+    minutes: int | None = Field(default=None, ge=1, le=MAX_MINUTES)
 
 
 class RemoveIn(BaseModel):
@@ -421,7 +422,9 @@ def grant(account_id: uuid.UUID, body: GrantIn, partner_id: str = Depends(partne
     now = int(time.time())
     row = conn.execute('SELECT grant_until, settings_until FROM account_state WHERE account_id = %s FOR UPDATE',
                        (account_id,)).fetchone()
-    grant_until, settings_until = apply_grant(body.tier, now, row['grant_until'], row['settings_until'])
+    if body.tier in MINUTE_TIERS and body.minutes is None:
+        raise HTTPException(422, 'minutes required for this tier')
+    grant_until, settings_until = apply_grant(body.tier, now, row['grant_until'], row['settings_until'], body.minutes)
     conn.execute('UPDATE account_state SET grant_until = %s, settings_until = %s WHERE account_id = %s',
                  (grant_until, settings_until, account_id))
     return {'ok': True, 'grant_until': grant_until, 'settings_until': settings_until, 'now': now}

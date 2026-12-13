@@ -25,7 +25,7 @@ WXT 0.21 + TypeScript + Vitest, MV3. Vanilla TS + CSS. `storage.local`, DNR dyna
 - Partners: own login (username unique, password scrypt, session 30 days). Dashboard at `/partner`.
 - Owner: no login. Owner add-on connects with partner username + code (`/api/devices/claim`), device token afterwards.
 - Partner creates owner (`POST /api/p/accounts`, partner becomes first partner, code 24 h). Partner adds partner by username (`pairings`, code 24 h), invitee enters code (`/api/p/pairings/accept`). Owners never add partners themselves.
-- Grants are session-authenticated from the dashboard (no signatures). Tiers 30m, 1h, day, settings, end.
+- Grants are session-authenticated from the dashboard (no signatures). Tiers 15m, 30m, 1h, day, settings, end, plus midnight (until 0 Uhr, the dashboard sends the minutes left on its clock) and custom (1 to 1440 minutes).
 - Partner leave: always free. Owner removes partner in add-on: needs running grant.
 - Toggle: running grant shows Off; tap turns block on, ends grant. Settings grant cannot switch off.
 - Sentence (10 s) only without partners; rule hint in settings shows which applies.

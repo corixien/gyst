@@ -35,7 +35,7 @@ The schema is created on startup (`schema.sql`, idempotent).
 | POST | `/api/p/accounts/{id}/device-codes` | session | code (10 min) for one more device of the owner |
 | POST | `/api/p/accounts/{id}/pairings` | session | add another partner by username; returns code (24 h) for that partner |
 | POST | `/api/p/pairings/accept` | session | invited partner enters the code |
-| POST | `/api/p/accounts/{id}/grant` | session | grant: 30m, 1h, day, settings, end |
+| POST | `/api/p/accounts/{id}/grant` | session | grant: 15m, 30m, 1h, day, settings, end; midnight (until 0 Uhr) and custom need `minutes` (1 to 1440) |
 | POST | `/api/p/accounts/{id}/leave` | session | partner leaves an owner |
 | POST | `/api/devices/claim` | partner username + code | owner's add-on connects; one use |
 | PUT | `/api/owner/name` | device token | owner's own name for partners; no grant, no Save |
